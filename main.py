@@ -13,6 +13,7 @@ if not TOKEN:
 API = f"https://api.telegram.org/bot{TOKEN}/"
 BANNER_FILE = Path(__file__).with_name("banner_file_id.txt")
 PRODUCTS_FILE = Path(__file__).with_name("products.json")
+CATALOG_BANNER_FILE = Path(__file__).with_name("catalog_banner_file_id.txt")
 
 MENU = {"inline_keyboard": [[
     {"text": "🛍 Магазин", "callback_data": "shop"},
@@ -47,16 +48,21 @@ def load_products():
         return []
 
 def send_shop(chat_id):
-    products = load_products()
-    categories = sorted({p.get("category", "Другое") for p in products if p.get("active", True)})
-    if not categories:
-        api("sendMessage", chat_id=chat_id,
-            text="🛍 Каталог пока пуст. Скоро здесь появятся товары!")
-        return
-    keyboard = [[{"text": f"📂 {category}", "callback_data": "cat:" + category}]
-                for category in categories]
-    api("sendMessage", chat_id=chat_id, text="🛍 Выбери категорию:",
-        reply_markup=json.dumps({"inline_keyboard": keyboard}, ensure_ascii=False))
+    text = "🛍 Это каталог магазина, выбирай что душа желает ❤️"
+    keyboard = {"inline_keyboard": [
+        [{"text": "Number", "callback_data": "cat:Number"},
+         {"text": "Premium", "callback_data": "cat:Premium"}],
+        [{"text": "Stars", "callback_data": "cat:Stars"},
+         {"text": "Admins", "callback_data": "cat:Admins"}]
+    ]}
+    markup = json.dumps(keyboard, ensure_ascii=False)
+    if CATALOG_BANNER_FILE.exists():
+        file_id = CATALOG_BANNER_FILE.read_text(encoding="utf-8").strip()
+        if file_id:
+            api("sendPhoto", chat_id=chat_id, photo=file_id,
+                caption=text, reply_markup=markup)
+            return
+    api("sendMessage", chat_id=chat_id, text=text, reply_markup=markup)
 
 def send_category(chat_id, category):
     products = [p for p in load_products()
