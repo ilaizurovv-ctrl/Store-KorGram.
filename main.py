@@ -26,6 +26,7 @@ WELCOME = (
 )
 
 awaiting_banner = set()
+awaiting_catalog_banner = set()
 
 def api(method, **data):
     response = requests.post(API + method, data=data, timeout=50)
@@ -144,9 +145,33 @@ def main():
                             text="🖼 Отправь следующим сообщением фотографию баннера. Я сохраню её для всех новых /start.")
                     continue
 
-                if command == "/cancel" and user_id in awaiting_banner:
+                if command == "/catalogbanner":
+                    if not is_admin(user_id):
+                        api("sendMessage", chat_id=chat_id,
+                            text="⛔ Команда доступна только администратору. Проверь ADMIN_ID.")
+                    else:
+                        awaiting_catalog_banner.add(user_id)
+                        api("sendMessage", chat_id=chat_id,
+                            text="🖼 Отправь следующим сообщением фотографию баннера каталога.")
+                    continue
+
+                if command == "/cancel" and (user_id in awaiting_banner or user_id in awaiting_catalog_banner):
                     awaiting_banner.discard(user_id)
+                    awaiting_catalog_banner.discard(user_id)
                     api("sendMessage", chat_id=chat_id, text="Загрузка баннера отменена.")
+                    continue
+
+                if user_id in awaiting_catalog_banner and msg.get("photo"):
+                    file_id = msg["photo"][-1]["file_id"]
+                    CATALOG_BANNER_FILE.write_text(file_id, encoding="utf-8")
+                    awaiting_catalog_banner.discard(user_id)
+                    api("sendMessage", chat_id=chat_id,
+                        text="✅ Баннер каталога сохранён! Он будет показываться при входе в магазин.")
+                    continue
+
+                if user_id in awaiting_catalog_banner and text:
+                    api("sendMessage", chat_id=chat_id,
+                        text="Жду фотографию баннера каталога. Отправь фото или /cancel для отмены.")
                     continue
 
                 if user_id in awaiting_banner and msg.get("photo"):
