@@ -12,6 +12,7 @@ if not TOKEN:
 
 API = f"https://api.telegram.org/bot{TOKEN}/"
 BANNER_FILE = Path(__file__).with_name("banner_file_id.txt")
+PRODUCTS_FILE = Path(__file__).with_name("products.json")
 
 MENU = {"inline_keyboard": [[
     {"text": "🛍 Магазин", "callback_data": "shop"},
@@ -35,6 +36,60 @@ def api(method, **data):
 
 def is_admin(user_id):
     return ADMIN_ID != "0" and str(user_id) == ADMIN_ID
+
+def load_products():
+    if not PRODUCTS_FILE.exists():
+        return []
+    try:
+        products = json.loads(PRODUCTS_FILE.read_text(encoding="utf-8"))
+        return products if isinstance(products, list) else []
+    except (json.JSONDecodeError, OSError):
+        return []
+
+def send_shop(chat_id):
+    products = load_products()
+    categories = sorted({p.get("category", "Другое") for p in products if p.get("active", True)})
+    if not categories:
+        api("sendMessage", chat_id=chat_id,
+            text="🛍 Каталог пока пуст. Скоро здесь появятся товары!")
+        return
+    keyboard = [[{"text": f"📂 {category}", "callback_data": "cat:" + category}]
+                for category in categories]
+    api("sendMessage", chat_id=chat_id, text="🛍 Выбери категорию:",
+        reply_markup=json.dumps({"inline_keyboard": keyboard}, ensure_ascii=False))
+
+def send_category(chat_id, category):
+    products = [p for p in load_products()
+                if p.get("active", True) and p.get("category", "Другое") == category]
+    if not products:
+        api("sendMessage", chat_id=chat_id, text="В этой категории пока нет товаров.")
+        return
+    keyboard = []
+    for product in products:
+        product_id = str(product.get("id", ""))
+        name = str(product.get("name", "Товар"))
+        price = str(product.get("price", "Уточняйте"))
+        keyboard.append([{"text": f"{name} — {price}", "callback_data": "item:" + product_id}])
+    keyboard.append([{"text": "⬅️ Категории", "callback_data": "shop"}])
+    api("sendMessage", chat_id=chat_id, text=f"📂 {category}:",
+        reply_markup=json.dumps({"inline_keyboard": keyboard}, ensure_ascii=False))
+
+def send_product(chat_id, product_id):
+    product = next((p for p in load_products()
+                    if str(p.get("id")) == product_id and p.get("active", True)), None)
+    if not product:
+        api("sendMessage", chat_id=chat_id, text="Товар не найден или уже недоступен.")
+        return
+    name = str(product.get("name", "Товар"))
+    description = str(product.get("description", "Описание пока не добавлено."))
+    price = str(product.get("price", "Уточняйте"))
+    category = str(product.get("category", "Другое"))
+    message = f"🛍 {name}\\n\\n{description}\\n\\n💰 Цена: {price}\\n📂 Категория: {category}"
+    api("sendMessage", chat_id=chat_id, text=message,
+        reply_markup=json.dumps({"inline_keyboard": [
+            [{"text": "⬅️ Назад к категории", "callback_data": "cat:" + category}],
+            [{"text": "🏠 В каталог", "callback_data": "shop"}]
+        ]}, ensure_ascii=False))
 
 def send_welcome(chat_id):
     markup = json.dumps(MENU, ensure_ascii=False)
@@ -118,8 +173,13 @@ def main():
                     user_id = cb["from"]["id"]
                     if data == "shop":
                         api("answerCallbackQuery", callback_query_id=cb["id"])
-                        api("sendMessage", chat_id=chat_id,
-                            text="🛍 Добро пожаловать в магазин! Скоро здесь появятся товары.")
+                        send_shop(chat_id)
+                    elif data and data.startswith("cat:"):
+                        api("answerCallbackQuery", callback_query_id=cb["id"])
+                        send_category(chat_id, data[4:])
+                    elif data and data.startswith("item:"):
+                        api("answerCallbackQuery", callback_query_id=cb["id"])
+                        send_product(chat_id, data[5:])
                     elif data == "admin":
                         if is_admin(user_id):
                             api("answerCallbackQuery", callback_query_id=cb["id"])
