@@ -65,13 +65,15 @@ def main():
                 msg = update["message"]
                 chat_id = msg["chat"]["id"]
                 user_id = msg["from"]["id"]
-                text = msg.get("text", "")
+                text = msg.get("text", "").strip()
+                command = text.split()[0].split("@")[0].lower() if text else ""
+                print(f"Получено сообщение от {user_id}: {text[:80]!r}")
 
-                if text == "/start":
+                if command == "/start":
                     send_welcome(chat_id)
                     continue
 
-                if text == "/banner":
+                if command == "/banner":
                     if not is_admin(user_id):
                         api("sendMessage", chat_id=chat_id,
                             text="⛔ Команда доступна только администратору. Проверь ADMIN_ID при запуске.")
@@ -81,7 +83,7 @@ def main():
                             text="🖼 Отправь следующим сообщением фотографию баннера. Я сохраню её для всех новых /start.")
                     continue
 
-                if text == "/cancel" and user_id in awaiting_banner:
+                if command == "/cancel" and user_id in awaiting_banner:
                     awaiting_banner.discard(user_id)
                     api("sendMessage", chat_id=chat_id, text="Загрузка баннера отменена.")
                     continue
@@ -99,7 +101,7 @@ def main():
                         text="Жду именно фотографию. Отправь фото или /cancel для отмены.")
                     continue
 
-                if msg.get("text") == "/admin":
+                if command == "/admin":
                     if is_admin(user_id):
                         api("sendMessage", chat_id=chat_id, text="🔐 Добро пожаловать в админ-панель!")
                     else:
