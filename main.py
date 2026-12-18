@@ -8,12 +8,11 @@ import requests
 
 TOKEN = os.getenv("BOT_TOKEN") or input("Вставь токен бота (не отправляй его никому): ").strip()
 ADMIN_ID = os.getenv("ADMIN_ID") or input("Твой Telegram ID (число, или 0): ").strip() or "0"
-ADMIN_ACCOUNTS = {}
-for account_number in range(1, 4):
-    login = os.getenv(f"ADMIN_LOGIN_{account_number}") or input(f"Логин админ-панели №{account_number}: ").strip()
-    password = os.getenv(f"ADMIN_PASSWORD_{account_number}") or input(f"Пароль админ-панели №{account_number}: ").strip()
-    if login and password:
-        ADMIN_ACCOUNTS[login] = password
+ADMIN_ACCOUNTS = {
+    os.getenv("ADMIN_LOGIN_1", "KorGram_01"): os.getenv("ADMIN_PASSWORD_1", "KGstore#7319"),
+    os.getenv("ADMIN_LOGIN_2", "KorGram_02"): os.getenv("ADMIN_PASSWORD_2", "Premium#8426"),
+    os.getenv("ADMIN_LOGIN_3", "KorGram_03"): os.getenv("ADMIN_PASSWORD_3", "Stars#9164"),
+}
 if not TOKEN:
     raise RuntimeError("Не указан токен бота.")
 
