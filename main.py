@@ -8,8 +8,12 @@ import requests
 
 TOKEN = os.getenv("BOT_TOKEN") or input("Вставь токен бота (не отправляй его никому): ").strip()
 ADMIN_ID = os.getenv("ADMIN_ID") or input("Твой Telegram ID (число, или 0): ").strip() or "0"
-ADMIN_LOGIN = os.getenv("ADMIN_LOGIN") or input("Придумай логин админ-панели: ").strip()
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD") or input("Придумай пароль админ-панели: ").strip()
+ADMIN_ACCOUNTS = {}
+for account_number in range(1, 4):
+    login = os.getenv(f"ADMIN_LOGIN_{account_number}") or input(f"Логин админ-панели №{account_number}: ").strip()
+    password = os.getenv(f"ADMIN_PASSWORD_{account_number}") or input(f"Пароль админ-панели №{account_number}: ").strip()
+    if login and password:
+        ADMIN_ACCOUNTS[login] = password
 if not TOKEN:
     raise RuntimeError("Не указан токен бота.")
 
@@ -17,6 +21,7 @@ API = f"https://api.telegram.org/bot{TOKEN}/"
 BANNER_FILE = Path(__file__).with_name("banner_file_id.txt")
 PRODUCTS_FILE = Path(__file__).with_name("products.json")
 CATALOG_BANNER_FILE = Path(__file__).with_name("catalog_banner_file_id.txt")
+ADMIN_PANEL_BANNER_FILE = Path(__file__).with_name("admin_panel_banner_file_id.txt")
 
 MENU = {"inline_keyboard": [[
     {"text": "🛍 Магазин", "callback_data": "shop"},
@@ -30,6 +35,7 @@ WELCOME = (
 
 awaiting_banner = set()
 awaiting_catalog_banner = set()
+awaiting_admin_panel_banner = set()
 auth_state = {}
 
 def api(method, **data):
@@ -102,6 +108,21 @@ def send_product(chat_id, product_id):
             [{"text": "🏠 В каталог", "callback_data": "shop"}]
         ]}, ensure_ascii=False))
 
+def send_admin_panel(chat_id):
+    caption = "Привет! Ты купил админ-панель. Выбери уровень, который купил 👇"
+    keyboard = {"inline_keyboard": [[
+        {"text": "1Lvl", "callback_data": "adminlevel:1"},
+        {"text": "2Lvl", "callback_data": "adminlevel:2"},
+        {"text": "3Lvl", "callback_data": "adminlevel:3"}
+    ]]}
+    markup = json.dumps(keyboard, ensure_ascii=False)
+    if ADMIN_PANEL_BANNER_FILE.exists():
+        file_id = ADMIN_PANEL_BANNER_FILE.read_text(encoding="utf-8").strip()
+        if file_id:
+            api("sendPhoto", chat_id=chat_id, photo=file_id, caption=caption, reply_markup=markup)
+            return
+    api("sendMessage", chat_id=chat_id, text=caption, reply_markup=markup)
+
 def send_welcome(chat_id):
     markup = json.dumps(MENU, ensure_ascii=False)
     if BANNER_FILE.exists():
@@ -137,23 +158,26 @@ def main():
                     print(f"Получено сообщение от {user_id}: {text[:80]!r}")
 
                 if user_id in auth_state:
-                    stage = auth_state[user_id]
+                    auth = auth_state[user_id]
+                    stage = auth["stage"]
                     if msg.get("message_id"):
                         try:
                             api("deleteMessage", chat_id=chat_id, message_id=msg["message_id"])
                         except Exception:
                             pass
                     if stage == "login":
-                        if hmac.compare_digest(text, ADMIN_LOGIN):
-                            auth_state[user_id] = "password"
+                        matched_login = next((name for name in ADMIN_ACCOUNTS if hmac.compare_digest(text, name)), None)
+                        if matched_login:
+                            auth_state[user_id] = {"stage": "password", "login": matched_login}
                             api("sendMessage", chat_id=chat_id, text="🔑 Логин верный. Теперь введи пароль:")
                         else:
                             auth_state.pop(user_id, None)
                             api("sendMessage", chat_id=chat_id, text="❌ Неверный логин. Нажми «Админ панель», чтобы попробовать снова.")
                     elif stage == "password":
                         auth_state.pop(user_id, None)
-                        if hmac.compare_digest(text, ADMIN_PASSWORD) and is_admin(user_id):
-                            api("sendMessage", chat_id=chat_id, text="✅ Вход выполнен! Добро пожаловать в админ-панель 🔐")
+                        selected_login = auth["login"]
+                        if hmac.compare_digest(text, ADMIN_ACCOUNTS[selected_login]) and is_admin(user_id):
+                            send_admin_panel(chat_id)
                         else:
                             api("sendMessage", chat_id=chat_id, text="⛔ Неверные данные или у аккаунта нет прав администратора.")
                     continue
@@ -172,6 +196,14 @@ def main():
                             text="🖼 Отправь следующим сообщением фотографию баннера. Я сохраню её для всех новых /start.")
                     continue
 
+                if command == "/adminbanner":
+                    if not is_admin(user_id):
+                        api("sendMessage", chat_id=chat_id, text="⛔ Команда доступна только администратору.")
+                    else:
+                        awaiting_admin_panel_banner.add(user_id)
+                        api("sendMessage", chat_id=chat_id, text="🖼 Отправь фото для баннера админ-панели. Для отмены — /cancel.")
+                    continue
+
                 if command == "/catalogbanner":
                     if not is_admin(user_id):
                         api("sendMessage", chat_id=chat_id,
@@ -182,10 +214,22 @@ def main():
                             text="🖼 Отправь следующим сообщением фотографию баннера каталога.")
                     continue
 
-                if command == "/cancel" and (user_id in awaiting_banner or user_id in awaiting_catalog_banner):
+                if command == "/cancel" and (user_id in awaiting_banner or user_id in awaiting_catalog_banner or user_id in awaiting_admin_panel_banner):
                     awaiting_banner.discard(user_id)
                     awaiting_catalog_banner.discard(user_id)
+                    awaiting_admin_panel_banner.discard(user_id)
                     api("sendMessage", chat_id=chat_id, text="Загрузка баннера отменена.")
+                    continue
+
+                if user_id in awaiting_admin_panel_banner and msg.get("photo"):
+                    file_id = msg["photo"][-1]["file_id"]
+                    ADMIN_PANEL_BANNER_FILE.write_text(file_id, encoding="utf-8")
+                    awaiting_admin_panel_banner.discard(user_id)
+                    api("sendMessage", chat_id=chat_id, text="✅ Баннер админ-панели сохранён!")
+                    continue
+
+                if user_id in awaiting_admin_panel_banner and text:
+                    api("sendMessage", chat_id=chat_id, text="Жду фото или /cancel.")
                     continue
 
                 if user_id in awaiting_catalog_banner and msg.get("photo"):
@@ -215,7 +259,7 @@ def main():
                     continue
 
                 if command == "/admin":
-                    auth_state[user_id] = "login"
+                    auth_state[user_id] = {"stage": "login"}
                     api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
                     continue
 
@@ -239,8 +283,12 @@ def main():
                         send_product(chat_id, data[5:])
                     elif data == "admin":
                         api("answerCallbackQuery", callback_query_id=cb["id"])
-                        auth_state[user_id] = "login"
+                        auth_state[user_id] = {"stage": "login"}
                         api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
+                    elif data in ("adminlevel:1", "adminlevel:2", "adminlevel:3"):
+                        api("answerCallbackQuery", callback_query_id=cb["id"], text="Уровень выбран!")
+                        level = data.split(":")[1]
+                        api("sendMessage", chat_id=chat_id, text=f"✅ Ты выбрал уровень {level}Lvl.")
         except Exception as error:
             print("Ошибка:", error)
             time.sleep(5)
