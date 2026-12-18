@@ -1,12 +1,15 @@
 import os
 import time
 import json
+import hmac
 from pathlib import Path
 
 import requests
 
 TOKEN = os.getenv("BOT_TOKEN") or input("Вставь токен бота (не отправляй его никому): ").strip()
 ADMIN_ID = os.getenv("ADMIN_ID") or input("Твой Telegram ID (число, или 0): ").strip() or "0"
+ADMIN_LOGIN = os.getenv("ADMIN_LOGIN") or input("Придумай логин админ-панели: ").strip()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD") or input("Придумай пароль админ-панели: ").strip()
 if not TOKEN:
     raise RuntimeError("Не указан токен бота.")
 
@@ -27,6 +30,7 @@ WELCOME = (
 
 awaiting_banner = set()
 awaiting_catalog_banner = set()
+auth_state = {}
 
 def api(method, **data):
     response = requests.post(API + method, data=data, timeout=50)
@@ -129,7 +133,30 @@ def main():
                 user_id = msg["from"]["id"]
                 text = msg.get("text", "").strip()
                 command = text.split()[0].split("@")[0].lower() if text else ""
-                print(f"Получено сообщение от {user_id}: {text[:80]!r}")
+                if user_id not in auth_state:
+                    print(f"Получено сообщение от {user_id}: {text[:80]!r}")
+
+                if user_id in auth_state:
+                    stage = auth_state[user_id]
+                    if msg.get("message_id"):
+                        try:
+                            api("deleteMessage", chat_id=chat_id, message_id=msg["message_id"])
+                        except Exception:
+                            pass
+                    if stage == "login":
+                        if hmac.compare_digest(text, ADMIN_LOGIN):
+                            auth_state[user_id] = "password"
+                            api("sendMessage", chat_id=chat_id, text="🔑 Логин верный. Теперь введи пароль:")
+                        else:
+                            auth_state.pop(user_id, None)
+                            api("sendMessage", chat_id=chat_id, text="❌ Неверный логин. Нажми «Админ панель», чтобы попробовать снова.")
+                    elif stage == "password":
+                        auth_state.pop(user_id, None)
+                        if hmac.compare_digest(text, ADMIN_PASSWORD) and is_admin(user_id):
+                            api("sendMessage", chat_id=chat_id, text="✅ Вход выполнен! Добро пожаловать в админ-панель 🔐")
+                        else:
+                            api("sendMessage", chat_id=chat_id, text="⛔ Неверные данные или у аккаунта нет прав администратора.")
+                    continue
 
                 if command == "/start":
                     send_welcome(chat_id)
@@ -188,10 +215,9 @@ def main():
                     continue
 
                 if command == "/admin":
-                    if is_admin(user_id):
-                        api("sendMessage", chat_id=chat_id, text="🔐 Добро пожаловать в админ-панель!")
-                    else:
-                        api("sendMessage", chat_id=chat_id, text="⛔ Нет доступа к админ-панели.")
+                    auth_state[user_id] = "login"
+                    api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
+                    continue
 
                 if "callback_query" in update:
                     pass
@@ -212,12 +238,9 @@ def main():
                         api("answerCallbackQuery", callback_query_id=cb["id"])
                         send_product(chat_id, data[5:])
                     elif data == "admin":
-                        if is_admin(user_id):
-                            api("answerCallbackQuery", callback_query_id=cb["id"])
-                            api("sendMessage", chat_id=chat_id, text="🔐 Добро пожаловать в админ-панель!")
-                        else:
-                            api("answerCallbackQuery", callback_query_id=cb["id"],
-                                text="⛔ У тебя нет доступа к админ-панели.", show_alert="true")
+                        api("answerCallbackQuery", callback_query_id=cb["id"])
+                        auth_state[user_id] = "login"
+                        api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
         except Exception as error:
             print("Ошибка:", error)
             time.sleep(5)
