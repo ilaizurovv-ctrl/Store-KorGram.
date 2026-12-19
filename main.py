@@ -110,7 +110,7 @@ def send_product(chat_id, product_id):
 def send_admin_panel(chat_id):
     caption = "Привет! Ты купил админ-панель. Выбери уровень, который купил 👇"
     keyboard = {"inline_keyboard": [[
-        {"text": "1Lvl", "callback_data": "adminlevel:1"},
+        {"text": "Медиум", "callback_data": "adminlevel:medium"},
         {"text": "2Lvl", "callback_data": "adminlevel:2"},
         {"text": "3Lvl", "callback_data": "adminlevel:3"}
     ]]}
@@ -284,7 +284,23 @@ def main():
                         api("answerCallbackQuery", callback_query_id=cb["id"])
                         auth_state[user_id] = {"stage": "login"}
                         api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
-                    elif data in ("adminlevel:1", "adminlevel:2", "adminlevel:3"):
+                    elif data == "adminlevel:medium":
+                        api("answerCallbackQuery", callback_query_id=cb["id"], text="Медиум выбран!")
+                        options = {"inline_keyboard": [[
+                            {"text": "Номер +888", "callback_data": "medium:number"},
+                            {"text": "NFT username", "callback_data": "medium:nft"},
+                            {"text": "Stars", "callback_data": "medium:stars"}
+                        ]]}
+                        api("sendMessage", chat_id=chat_id,
+                            text="Выберите, что вы хотите 👇",
+                            reply_markup=json.dumps(options, ensure_ascii=False))
+                    elif data in ("medium:number", "medium:nft", "medium:stars"):
+                        api("answerCallbackQuery", callback_query_id=cb["id"], text="Выбор принят!")
+                        chosen = {"medium:number": "Номер +888",
+                                  "medium:nft": "NFT username",
+                                  "medium:stars": "Stars"}[data]
+                        api("sendMessage", chat_id=chat_id, text=f"✅ Вы выбрали: {chosen}")
+                    elif data in ("adminlevel:2", "adminlevel:3"):
                         api("answerCallbackQuery", callback_query_id=cb["id"], text="Уровень выбран!")
                         level = data.split(":")[1]
                         api("sendMessage", chat_id=chat_id, text=f"✅ Ты выбрал уровень {level}Lvl.")
