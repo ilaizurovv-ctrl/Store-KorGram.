@@ -118,7 +118,7 @@ def send_product(chat_id, product_id):
     description = str(product.get("description", "Описание пока не добавлено."))
     price = str(product.get("price", "Уточняйте"))
     category = str(product.get("category", "Другое"))
-    message = f"🛍 {name}\\n\\n{description}\\n\\n💰 Цена: {price}\\n📂 Категория: {category}"
+    message = f"🛍 {name}\n\n{description}\n\n💰 Цена: {price}\n📂 Категория: {category}"
     api("sendMessage", chat_id=chat_id, text=message,
         reply_markup=json.dumps({"inline_keyboard": [
             [{"text": "⬅️ Назад к категории", "callback_data": "cat:" + category}],
@@ -234,10 +234,10 @@ def main():
                     customer = sender.get("username")
                     customer_text = "@" + customer if customer else "не указан"
                     admin_message = (
-                        "🆕 Новая заявка Store KorGram\\n\\n"
-                        f"📦 Тип: {label}\\n"
-                        f"📝 Данные: {value}\\n"
-                        f"👤 Клиент: {customer_text}\\n"
+                        "🆕 Новая заявка Store KorGram\n\n"
+                        f"📦 Тип: {label}\n"
+                        f"📝 Данные: {value}\n"
+                        f"👤 Клиент: {customer_text}\n"
                         f"🆔 Telegram ID: {user_id}"
                     )
                     if ADMIN_ID == "0":
@@ -375,7 +375,7 @@ def main():
                         }
                         stage, prompt = prompts[data]
                         order_state[user_id] = stage
-                        api("sendMessage", chat_id=chat_id, text=prompt + "\\nДля отмены — /cancel.")
+                        api("sendMessage", chat_id=chat_id, text=prompt + "\nДля отмены — /cancel.")
                     elif data in ("adminlevel:2", "adminlevel:3"):
                         api("answerCallbackQuery", callback_query_id=cb["id"], text="Уровень выбран!")
                         level = data.split(":")[1]
