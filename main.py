@@ -21,6 +21,7 @@ BANNER_FILE = Path(__file__).with_name("banner_file_id.txt")
 PRODUCTS_FILE = Path(__file__).with_name("products.json")
 CATALOG_BANNER_FILE = Path(__file__).with_name("catalog_banner_file_id.txt")
 ADMIN_PANEL_BANNER_FILE = Path(__file__).with_name("admin_panel_banner_file_id.txt")
+AUTH_FILE = Path(__file__).with_name("authorized_admins.json")
 
 MENU = {"inline_keyboard": [[
     {"text": "🛍 Магазин", "callback_data": "shop"},
@@ -36,6 +37,22 @@ awaiting_banner = set()
 awaiting_catalog_banner = set()
 awaiting_admin_panel_banner = set()
 auth_state = {}
+
+def load_authorized_admins():
+    try:
+        data = json.loads(AUTH_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+authorized_admins = load_authorized_admins()
+
+def save_authorized_admin(user_id, login):
+    authorized_admins[str(user_id)] = login
+    AUTH_FILE.write_text(
+        json.dumps(authorized_admins, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
 
 def api(method, **data):
     response = requests.post(API + method, data=data, timeout=50)
@@ -176,6 +193,7 @@ def main():
                         auth_state.pop(user_id, None)
                         selected_login = auth["login"]
                         if hmac.compare_digest(text, ADMIN_ACCOUNTS[selected_login]) and is_admin(user_id):
+                            save_authorized_admin(user_id, selected_login)
                             send_admin_panel(chat_id)
                         else:
                             api("sendMessage", chat_id=chat_id, text="⛔ Неверные данные или у аккаунта нет прав администратора.")
@@ -258,8 +276,11 @@ def main():
                     continue
 
                 if command == "/admin":
-                    auth_state[user_id] = {"stage": "login"}
-                    api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
+                    if str(user_id) in authorized_admins and is_admin(user_id):
+                        send_admin_panel(chat_id)
+                    else:
+                        auth_state[user_id] = {"stage": "login"}
+                        api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
                     continue
 
                 if "callback_query" in update:
@@ -282,8 +303,11 @@ def main():
                         send_product(chat_id, data[5:])
                     elif data == "admin":
                         api("answerCallbackQuery", callback_query_id=cb["id"])
-                        auth_state[user_id] = {"stage": "login"}
-                        api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
+                        if str(user_id) in authorized_admins and is_admin(user_id):
+                            send_admin_panel(chat_id)
+                        else:
+                            auth_state[user_id] = {"stage": "login"}
+                            api("sendMessage", chat_id=chat_id, text="👤 Введи логин админ-панели:")
                     elif data == "adminlevel:medium":
                         api("answerCallbackQuery", callback_query_id=cb["id"], text="Медиум выбран!")
                         options = {"inline_keyboard": [[
