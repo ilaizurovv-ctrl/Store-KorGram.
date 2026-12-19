@@ -37,6 +37,7 @@ awaiting_banner = set()
 awaiting_catalog_banner = set()
 awaiting_admin_panel_banner = set()
 auth_state = {}
+order_state = {}
 
 def load_authorized_admins():
     try:
@@ -199,6 +200,53 @@ def main():
                             api("sendMessage", chat_id=chat_id, text="⛔ Неверные данные или у аккаунта нет прав администратора.")
                     continue
 
+                if user_id in order_state:
+                    order = order_state[user_id]
+                    if command == "/cancel":
+                        order_state.pop(user_id, None)
+                        api("sendMessage", chat_id=chat_id, text="Заявка отменена.")
+                        continue
+                    value = text.strip()
+                    if order == "number":
+                        digits = "".join(ch for ch in value if ch.isdigit())
+                        if not value.startswith("+888") or len(digits) < 10:
+                            api("sendMessage", chat_id=chat_id, text="❌ Введи полный номер в формате: +888 9678 5547. Для отмены — /cancel.")
+                            continue
+                        label = "Номер +888"
+                    elif order == "nft":
+                        username = value.lstrip("@")
+                        if not username or any(ch.isspace() for ch in username) or len(username) > 64:
+                            api("sendMessage", chat_id=chat_id, text="❌ Введи корректный NFT username без пробелов. Для отмены — /cancel.")
+                            continue
+                        value = "@" + username
+                        label = "NFT username"
+                    elif order == "stars":
+                        if not value.isdigit() or not 1 <= int(value) <= 1000:
+                            api("sendMessage", chat_id=chat_id, text="❌ Укажи число от 1 до 1000 🌟. Для отмены — /cancel.")
+                            continue
+                        value = str(int(value)) + " Stars"
+                        label = "Stars"
+                    else:
+                        order_state.pop(user_id, None)
+                        continue
+                    order_state.pop(user_id, None)
+                    sender = msg.get("from", {})
+                    customer = sender.get("username")
+                    customer_text = "@" + customer if customer else "не указан"
+                    admin_message = (
+                        "🆕 Новая заявка Store KorGram\\n\\n"
+                        f"📦 Тип: {label}\\n"
+                        f"📝 Данные: {value}\\n"
+                        f"👤 Клиент: {customer_text}\\n"
+                        f"🆔 Telegram ID: {user_id}"
+                    )
+                    if ADMIN_ID == "0":
+                        api("sendMessage", chat_id=chat_id, text="⚠️ Заявка заполнена, но ADMIN_ID не настроен. Свяжитесь с администратором.")
+                    else:
+                        api("sendMessage", chat_id=ADMIN_ID, text=admin_message)
+                        api("sendMessage", chat_id=chat_id, text="✅ Заявка отправлена администратору! Ожидай ответа.")
+                    continue
+
                 if command == "/start":
                     send_welcome(chat_id)
                     continue
@@ -320,10 +368,14 @@ def main():
                             reply_markup=json.dumps(options, ensure_ascii=False))
                     elif data in ("medium:number", "medium:nft", "medium:stars"):
                         api("answerCallbackQuery", callback_query_id=cb["id"], text="Выбор принят!")
-                        chosen = {"medium:number": "Номер +888",
-                                  "medium:nft": "NFT username",
-                                  "medium:stars": "Stars"}[data]
-                        api("sendMessage", chat_id=chat_id, text=f"✅ Вы выбрали: {chosen}")
+                        prompts = {
+                            "medium:number": ("number", "📱 Введите полный номер в формате: +888 9678 5547"),
+                            "medium:nft": ("nft", "💎 Введите NFT username:"),
+                            "medium:stars": ("stars", "🌟 Укажите количество Stars (от 1 до 1000):")
+                        }
+                        stage, prompt = prompts[data]
+                        order_state[user_id] = stage
+                        api("sendMessage", chat_id=chat_id, text=prompt + "\\nДля отмены — /cancel.")
                     elif data in ("adminlevel:2", "adminlevel:3"):
                         api("answerCallbackQuery", callback_query_id=cb["id"], text="Уровень выбран!")
                         level = data.split(":")[1]
