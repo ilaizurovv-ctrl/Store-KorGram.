@@ -13,11 +13,24 @@ ADMIN_ACCOUNTS = {
     os.getenv("ADMIN_LOGIN_2", "KorGram_02"): os.getenv("ADMIN_PASSWORD_2", "Premium#8426"),
     os.getenv("ADMIN_LOGIN_3", "KorGram_03"): os.getenv("ADMIN_PASSWORD_3", "Stars#9164"),
 }
-for account_number in (4, 5):
+for account_number in range(4, 101):
     extra_login = os.getenv(f"ADMIN_LOGIN_{account_number}")
     extra_password = os.getenv(f"ADMIN_PASSWORD_{account_number}")
     if extra_login and extra_password:
         ADMIN_ACCOUNTS[extra_login] = extra_password
+
+ADMIN_ACCOUNTS_FILE = Path(__file__).with_name("admin_accounts.json")
+try:
+    file_accounts = json.loads(ADMIN_ACCOUNTS_FILE.read_text(encoding="utf-8"))
+    if isinstance(file_accounts, dict):
+        ADMIN_ACCOUNTS.update({
+            str(login): str(password)
+            for login, password in file_accounts.items()
+            if login and password
+        })
+except (OSError, json.JSONDecodeError):
+    pass
+
 if not TOKEN:
     raise RuntimeError("Не указан токен бота.")
 
@@ -69,7 +82,10 @@ def api(method, **data):
     return payload["result"]
 
 def is_admin(user_id):
-    return ADMIN_ID != "0" and str(user_id) == ADMIN_ID
+    return (
+        (ADMIN_ID != "0" and str(user_id) == ADMIN_ID)
+        or str(user_id) in authorized_admins
+    )
 
 def load_products():
     if not PRODUCTS_FILE.exists():
@@ -198,7 +214,7 @@ def main():
                     elif stage == "password":
                         auth_state.pop(user_id, None)
                         selected_login = auth["login"]
-                        if hmac.compare_digest(text, ADMIN_ACCOUNTS[selected_login]) and is_admin(user_id):
+                        if hmac.compare_digest(text, ADMIN_ACCOUNTS[selected_login]):
                             save_authorized_admin(user_id, selected_login)
                             send_admin_panel(chat_id)
                         else:
