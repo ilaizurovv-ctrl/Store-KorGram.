@@ -13,6 +13,11 @@ ADMIN_ACCOUNTS = {
     os.getenv("ADMIN_LOGIN_2", "KorGram_02"): os.getenv("ADMIN_PASSWORD_2", "Premium#8426"),
     os.getenv("ADMIN_LOGIN_3", "KorGram_03"): os.getenv("ADMIN_PASSWORD_3", "Stars#9164"),
 }
+for account_number in (4, 5):
+    extra_login = os.getenv(f"ADMIN_LOGIN_{account_number}")
+    extra_password = os.getenv(f"ADMIN_PASSWORD_{account_number}")
+    if extra_login and extra_password:
+        ADMIN_ACCOUNTS[extra_login] = extra_password
 if not TOKEN:
     raise RuntimeError("Не указан токен бота.")
 
